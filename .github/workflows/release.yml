@@ -1,0 +1,113 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Optional Git tag to publish a GitHub Release for (leave blank to build and upload workflow artifacts only)'
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build & Release Cove DMG (macOS 15)
+    runs-on: macos-15
+    steps:
+      - name: Validate release tag
+        if: inputs.release_tag != ''
+        env:
+          INPUT_TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$INPUT_TAG" =~ ^v[0-9A-Za-z._-]+$ ]]; then
+            echo "error: release_tag must start with 'v' and contain only safe tag characters" >&2
+            exit 1
+          fi
+
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.release_tag != '' && format('refs/tags/{0}', inputs.release_tag) || github.ref }}
+
+      - name: Show Swift version
+        run: swift --version
+
+      - name: Run unit tests
+        run: swift test
+
+      - name: Build and verify Cove.dmg
+        run: ./scripts/build-dmg.sh
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: cove-dmg
+          path: |
+            dist/Cove.dmg
+            dist/Cove.dmg.sha256
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            TAG="${GITHUB_REF#refs/tags/}"
+          else
+            TAG="${INPUT_TAG}"
+          fi
+
+          SHA256="$(awk '{print $1}' dist/Cove.dmg.sha256)"
+          SIZE_BYTES="$(stat -f%z dist/Cove.dmg)"
+          SIZE_MB="$(awk -v bytes="$SIZE_BYTES" 'BEGIN { printf "%.2f", bytes / 1000000 }')"
+
+          cat > /tmp/release-notes.md <<EOF
+          ## Cove ${TAG}
+
+          Native macOS Dynamic Island and menu bar home for local Lume sandboxes on Apple Silicon — zero VNC, zero TCC permissions.
+
+          ### Requirements
+          - macOS 15 or newer
+          - Apple Silicon Mac
+
+          ### Install
+          1. Download **Cove.dmg** (${SIZE_MB} MB) below.
+          2. Open \`Cove.dmg\` and drag **Cove.app** into **Applications**.
+          3. Launch **Cove** from Applications.
+
+          ### Gatekeeper Note (Unsigned Build)
+          This release is ad-hoc signed without an Apple Developer ID certificate. If macOS Gatekeeper blocks the first launch, clear the quarantine attribute in Terminal:
+
+          \`\`\`bash
+          xattr -dr com.apple.quarantine /Applications/Cove.app
+          \`\`\`
+
+          Or open **System Settings → Privacy & Security** and click **Open Anyway**.
+
+          ### Verify Checksum
+          \`\`\`bash
+          shasum -a 256 -c Cove.dmg.sha256
+          \`\`\`
+
+          - \`Cove.dmg\` SHA-256: \`${SHA256}\`
+          EOF
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "error: release ${TAG} already exists; published release assets are immutable" >&2
+            exit 1
+          fi
+
+          gh release create "$TAG" dist/Cove.dmg dist/Cove.dmg.sha256 \
+            --draft \
+            --title "Cove ${TAG}" \
+            --notes-file /tmp/release-notes.md
+
+          gh release edit "$TAG" --draft=false

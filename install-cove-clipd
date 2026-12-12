@@ -1,0 +1,63 @@
+#!/bin/sh
+# Installs and loads cove-clipd as a LaunchAgent inside a macOS guest over SSH.
+set -eu
+if [ "$#" -ne 1 ]; then
+    echo "Usage: $0 guest-ssh-alias" >&2
+    exit 2
+fi
+here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+ssh -o ConnectTimeout=15 -o ForwardAgent=no -o ClearAllForwardings=yes -- "$1" '
+    set -eu
+    domain=gui/$(id -u)
+    label=com.cove.clipd
+    launchctl print "$domain" >/dev/null
+    bin="$HOME/.local/bin/cove-clipd"
+    plist="$HOME/Library/LaunchAgents/$label.plist"
+    mkdir -p "$(dirname "$bin")" "$(dirname "$plist")"
+    stage=$(mktemp -d "$(dirname "$bin")/.cove-clipd.XXXXXXXX")
+    trap '\''rm -rf -- "$stage"'\'' EXIT
+    cat > "$stage/cove-clipd"
+    chmod 755 "$stage/cove-clipd"
+    codesign --verify --strict "$stage/cove-clipd"
+    next="$stage/$label.plist"
+    plutil -create xml1 "$next"
+    plutil -insert Label -string "$label" "$next"
+    plutil -insert ProgramArguments -array "$next"
+    plutil -insert ProgramArguments.0 -string "$bin" "$next"
+    plutil -insert LimitLoadToSessionType -string Aqua "$next"
+    plutil -insert KeepAlive -bool YES "$next"
+    plutil -insert ThrottleInterval -integer 10 "$next"
+    plutil -lint "$next" >/dev/null
+    if [ -e "$bin" ]; then cp -p "$bin" "$stage/previous-bin"; fi
+    if [ -e "$plist" ]; then cp -p "$plist" "$stage/previous-plist"; fi
+    loaded=false
+    if launchctl print "$domain/$label" >/dev/null 2>&1; then
+        launchctl bootout "$domain/$label"
+        loaded=true
+    fi
+    bootstrap_clipd() {
+        attempt=0
+        while [ "$attempt" -lt 5 ]; do
+            if launchctl bootstrap "$domain" "$plist"; then
+                return 0
+            fi
+            attempt=$((attempt + 1))
+            if [ "$attempt" -lt 5 ]; then sleep 1; fi
+        done
+        return 1
+    }
+    if mv -f "$stage/cove-clipd" "$bin" && mv -f "$next" "$plist" &&
+        bootstrap_clipd; then
+        launchctl print "$domain/$label" | grep "^[[:space:]]*state = "
+    else
+        err_rc=$?
+        trap '\''echo "Clipboard rollback incomplete; backup kept at $stage" >&2'\'' EXIT
+        if launchctl print "$domain/$label" >/dev/null 2>&1; then launchctl bootout "$domain/$label"; fi
+        if [ -e "$stage/previous-bin" ]; then mv -f "$stage/previous-bin" "$bin"; else rm -f "$bin"; fi
+        if [ -e "$stage/previous-plist" ]; then mv -f "$stage/previous-plist" "$plist"; else rm -f "$plist"; fi
+        if "$loaded"; then launchctl bootstrap "$domain" "$plist"; fi
+        trap '\''rm -rf -- "$stage"'\'' EXIT
+        echo "Clipboard agent upgrade failed; restored the previous installation." >&2
+        exit "$err_rc"
+    fi
+' < "$here/cove-clipd"
