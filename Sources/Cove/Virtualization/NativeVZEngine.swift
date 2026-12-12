@@ -40,7 +40,7 @@ final class NativeVZEngine {
         }
         do {
             try session.publishLumeStatus()
-            try await machine.start()
+            try await machine.startOnMainActor()
         } catch {
             session.finish(error: nil)
             throw error
@@ -263,7 +263,7 @@ private final class NativeVZSession: NSObject, VZVirtualMachineDelegate {
             return
         }
         guard lease != nil else { return } // Delegate observed a guest-initiated shutdown.
-        if machine.canStop { try await machine.stop() }
+        if machine.canStop { try await machine.stopOnMainActor() }
         switch machine.state {
         case .stopped, .error: finish(error: nil)
         default: throw NativeVMError.cannotStop
@@ -289,5 +289,30 @@ private final class NativeVZSession: NSObject, VZVirtualMachineDelegate {
         }
         lease = nil
         onStopped?(error)
+    }
+}
+
+@MainActor
+private extension VZVirtualMachine {
+    // Bridges completion-handler APIs directly on the main queue so Swift 6.1 strict
+    // concurrency never sends a non-Sendable VZVirtualMachine to nonisolated async thunks.
+    func startOnMainActor() async throws {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
+            start(completionHandler: { result in
+                continuation.resume(with: result)
+            })
+        }
+    }
+
+    func stopOnMainActor() async throws {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
+            stop(completionHandler: { error in
+                if let error {
+                    continuation.resume(throwing: error)
+                } else {
+                    continuation.resume()
+                }
+            })
+        }
     }
 }
