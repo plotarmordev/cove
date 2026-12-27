@@ -183,7 +183,6 @@ enum ClipboardHelperInstaller {
             throw ClipboardInstallerError.missingBundledHelper
         }
 
-        let manager = FileManager.default
         let destBinary = folder.url.appendingPathComponent("cove-clipd")
         let scriptURL = folder.url.appendingPathComponent(sharedFolderScriptName)
         try ensureReplaceableRegularFile(at: destBinary, name: "cove-clipd")
@@ -191,7 +190,7 @@ enum ClipboardHelperInstaller {
 
         let binaryData = try Data(contentsOf: binaryURL)
         try binaryData.write(to: destBinary, options: .atomic)
-        try manager.setAttributes([.posixPermissions: 0o755], ofItemAtPath: destBinary.path)
+        try makeExecutable(at: destBinary)
 
         let scriptContents = """
         #!/bin/sh
@@ -220,8 +219,15 @@ enum ClipboardHelperInstaller {
         echo "Cove Clipboard Sync installed and running. You can close this window."
         """
         try Data(scriptContents.utf8).write(to: scriptURL, options: .atomic)
-        try manager.setAttributes([.posixPermissions: 0o755], ofItemAtPath: scriptURL.path)
+        try makeExecutable(at: scriptURL)
         return scriptURL
+    }
+
+    static func makeExecutable(at url: URL) throws {
+        // A writable guest can replace the file with a symlink after the atomic write.
+        guard lchmod(url.path, 0o755) == 0 else {
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+        }
     }
 
     private static func ensureReplaceableRegularFile(at url: URL, name: String) throws {

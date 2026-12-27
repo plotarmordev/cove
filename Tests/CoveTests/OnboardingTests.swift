@@ -45,10 +45,10 @@ private final class MockProvisioningRunner: LumeProvisioningRunning, Sendable {
     }
 
     func run(
-        executable: URL,
-        arguments: [String],
+        executable: URL, spec: InitialBoxSpec, limits: VMResourceLimits, storageRoot: URL,
         onProgress: @escaping @Sendable (LumeProgressUpdate) -> Void
     ) async throws {
+        let arguments = try LumeProvisioningCommand.arguments(for: spec, limits: limits, storageRoot: storageRoot)
         recorded.withLock { $0.append(Invocation(executable: executable, arguments: arguments)) }
         switch behavior {
         case .succeed(let updates):
