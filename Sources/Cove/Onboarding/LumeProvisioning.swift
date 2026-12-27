@@ -568,13 +568,43 @@ enum LumeProgressParser {
 
 protocol LumeProvisioningRunning: Sendable {
     func run(
-        executable: URL,
-        arguments: [String],
+        executable: URL, spec: InitialBoxSpec, limits: VMResourceLimits, storageRoot: URL,
         onProgress: @escaping @Sendable (LumeProgressUpdate) -> Void
     ) async throws
 }
 
 struct LumeProvisioningRunner: LumeProvisioningRunning, Sendable {
+    func run(
+        executable: URL, spec: InitialBoxSpec, limits: VMResourceLimits, storageRoot: URL,
+        onProgress: @escaping @Sendable (LumeProgressUpdate) -> Void
+    ) async throws {
+        func provision(in root: URL) async throws {
+            let arguments = try LumeProvisioningCommand.arguments(for: spec, limits: limits, storageRoot: root)
+            try await run(executable: executable, arguments: arguments, onProgress: onProgress)
+        }
+        guard spec.mode == .createFresh else { return try await provision(in: storageRoot) }
+
+        // Lume writes a provisioning marker before installation and leaves it behind on SIGTERM.
+        // Stage privately so cancellation never has to delete a VM by its user-chosen name.
+        let manager = FileManager.default
+        let target = try NativeVMStore(root: storageRoot).directory(for: VMID(name: spec.normalizedName))
+        guard !manager.fileExists(atPath: target.url.path) else {
+            throw InitialBoxValidationError.duplicateName(spec.normalizedName)
+        }
+        let stage = storageRoot.appendingPathComponent(".cove-create-\(UUID())", isDirectory: true)
+        try manager.createDirectory(at: storageRoot, withIntermediateDirectories: true)
+        try manager.createDirectory(at: stage, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        defer { try? manager.removeItem(at: stage) }
+
+        try await provision(in: stage)
+        try Task.checkCancellation()
+        let created = stage.appendingPathComponent(spec.normalizedName, isDirectory: true)
+        guard renamex_np(created.path, target.url.path, UInt32(RENAME_EXCL)) == 0 else {
+            if errno == EEXIST { throw InitialBoxValidationError.duplicateName(spec.normalizedName) }
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+        }
+    }
+
     func run(
         executable: URL,
         arguments: [String],

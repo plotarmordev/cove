@@ -91,10 +91,12 @@ Cove works out of the box with zero prior setup:
      /Applications/Cove.app/Contents/Resources/install-cove-clipd lume@192.168.64.2
      ```
 - Clipboard sync stays active while the VM window is key and flushes the last guest copy on blur unless you have already copied new text on the host. macOS may prompt once for programmatic clipboard access when Cove or `cove-clipd` first reads copied text. If the agent is not installed, the VM works normally and **Type Clipboard (`⇧⌘V`)** is always available.
+- Automatic sync skips items marked concealed or transient. To send such text deliberately, use **Type Clipboard** for plain ASCII. Reinstall the updated guest helper to apply the same filter to guest copies.
 - Linux guests support Spice clipboard sharing natively (plus **Type Clipboard**).
 
 ### Opt-In Finder Shared Folder
 - Off by default and configured per VM in **Cove Settings → Shared Folder**.
+- Pulling the same image again under the same name does not restore access. If you shared a folder with an earlier version of Cove, select it again after upgrading.
 - Click **Use ~/CoveDrop** to create or select a dedicated drop folder, or pick any folder you choose.
 - Defaults to **Read-Only**; switch to **Read & Write** when you want the guest to create, modify, or delete shared files. **Clear** disables sharing without deleting files.
 - Start or restart the VM in Cove and open **Finder → My Shared Files** in a macOS guest — no guest helper or `sudo` needed.

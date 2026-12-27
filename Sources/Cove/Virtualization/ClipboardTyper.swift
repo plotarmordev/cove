@@ -174,9 +174,22 @@ final class ClipboardTyper {
         }
     }
 
-    private static func deliver(_ stroke: ClipboardKeystroke, to view: VZVirtualMachineView, windowNumber: Int) {
+    static func deliver(_ stroke: ClipboardKeystroke, to view: VZVirtualMachineView, windowNumber: Int) {
         let timestamp = ProcessInfo.processInfo.systemUptime
-        let flags: NSEvent.ModifierFlags = stroke.needsShift ? [.shift] : []
+        // The VM keyboard needs a physical modifier transition, not just flags on the character.
+        let flags: NSEvent.ModifierFlags = stroke.needsShift
+            ? [.shift, .init(rawValue: UInt(NX_DEVICELSHIFTKEYMASK))] : []
+        func setShift(_ pressed: Bool) {
+            guard stroke.needsShift, let event = NSEvent.keyEvent(
+                with: .flagsChanged, location: .zero, modifierFlags: pressed ? flags : [],
+                timestamp: pressed ? timestamp : timestamp + 0.002, windowNumber: windowNumber,
+                context: nil, characters: "", charactersIgnoringModifiers: "",
+                isARepeat: false, keyCode: UInt16(kVK_Shift)
+            ) else { return }
+            view.flagsChanged(with: event)
+        }
+        setShift(true)
+        defer { setShift(false) }
         if let down = NSEvent.keyEvent(
             with: .keyDown,
             location: .zero,

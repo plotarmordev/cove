@@ -62,10 +62,12 @@ final class CoveDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         guard !model.isBusy else {
             return .terminateCancel
         }
-        guard model.hasGuests else { return .terminateNow }
+        let creation = onboarding.cancelIfRunning()
+        guard model.hasGuests || creation != nil else { return .terminateNow }
         terminating = true
         Task {
             do {
+                await creation?.value
                 try await model.stopAll()
                 sender.reply(toApplicationShouldTerminate: true)
             } catch {
@@ -80,7 +82,6 @@ final class CoveDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         NSWorkspace.shared.notificationCenter.removeObserver(self)
-        onboarding.cancelIfRunning()
         onboarding.close()
         model.stopPolling()
         island?.close()

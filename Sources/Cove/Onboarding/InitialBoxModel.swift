@@ -199,7 +199,7 @@ final class InitialBoxModel {
         }
     }
 
-    var isCreating: Bool { phase == .creating }
+    var isCreating: Bool { activeTask != nil || phase == .creating }
 
     var canCreate: Bool {
         lumeStatus.isReady && phase == .setup && activeTask == nil && !isCancelling && validationError == nil
@@ -267,6 +267,7 @@ final class InitialBoxModel {
             activeTask = nil
             isCancelling = false
         }
+        guard !Task.isCancelled else { return }
         guard case .ready(let executable, _) = lumeStatus else {
             switch lumeStatus {
             case .incompatible(let version):
@@ -281,18 +282,6 @@ final class InitialBoxModel {
             return
         }
         let currentSpec = spec
-        let arguments: [String]
-        do {
-            arguments = try LumeProvisioningCommand.arguments(
-                for: currentSpec,
-                limits: limits,
-                storageRoot: storageRoot
-            )
-        } catch {
-            phase = .failed(error.localizedDescription)
-            return
-        }
-
         let targetID = VMID(name: currentSpec.normalizedName)
         phase = .creating
         progress = nil
@@ -302,7 +291,8 @@ final class InitialBoxModel {
             : "Preparing \(currentSpec.os.rawValue) sandbox \(targetID.name)…"
 
         do {
-            try await runner.run(executable: executable, arguments: arguments) { [weak self] update in
+            try await runner.run(executable: executable, spec: currentSpec, limits: limits,
+                                 storageRoot: storageRoot) { [weak self] update in
                 Task { @MainActor [weak self] in
                     self?.applyProgress(update)
                 }
@@ -331,16 +321,13 @@ final class InitialBoxModel {
         }
     }
 
-    func cancelCreation() {
-        guard phase == .creating else { return }
+    @discardableResult
+    func cancelCreation() -> Task<Void, Never>? {
+        guard let activeTask else { return nil }
         isCancelling = true
         statusLine = "Cancelling…"
-        if let activeTask {
-            activeTask.cancel()
-        } else {
-            resetToSetup()
-            isCancelling = false
-        }
+        activeTask.cancel()
+        return activeTask
     }
 
     func resetAfterError() {

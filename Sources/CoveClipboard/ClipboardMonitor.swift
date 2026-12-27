@@ -1,11 +1,11 @@
 import AppKit
-import CryptoKit
 
 @MainActor
 package final class ClipboardMonitor {
+    private static let privateTypes = ["org.nspasteboard.ConcealedType", "org.nspasteboard.TransientType"]
+        .map { NSPasteboard.PasteboardType($0) }
     private let board: NSPasteboard
     private var sampledCount: Int?
-    private var syncedHash: SHA256.Digest?
     private var timer: Timer?
 
     package init(board: NSPasteboard = .general) { self.board = board }
@@ -15,35 +15,29 @@ package final class ClipboardMonitor {
 
     package func baseline() {
         sampledCount = changeCount
-        syncedHash = nil
     }
 
     package func reset() {
         sampledCount = nil
-        syncedHash = nil
     }
 
     package func takeChange() -> ClipboardText? {
         let count = board.changeCount
         guard sampledCount != count else { return nil }
         sampledCount = count
-        guard let string = board.string(forType: .string), let text = ClipboardText(string) else { return nil }
-        let hash = SHA256.hash(data: text.bytes)
-        guard syncedHash != hash else { return nil }
-        syncedHash = hash
-        return text
+        // A new copy of the same text can replace an image on the other side.
+        guard board.availableType(from: Self.privateTypes) == nil,
+              let string = board.string(forType: .string), board.changeCount == count else { return nil }
+        return ClipboardText(string)
     }
 
     package func apply(_ text: ClipboardText) {
         let count = board.changeCount
-        let hash = SHA256.hash(data: text.bytes)
-        guard sampledCount != count || syncedHash != hash else { return }
         if board.string(forType: .string)?.utf8.elementsEqual(text.string.utf8) != true {
             guard board.changeCount == count else { return }
             board.clearContents()
             board.setString(text.string, forType: .string)
         }
-        syncedHash = hash
         sampledCount = board.changeCount
     }
 

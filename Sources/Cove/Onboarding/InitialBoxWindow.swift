@@ -56,7 +56,7 @@ final class InitialBoxWindowController: NSObject, NSWindowDelegate {
         onBoxCreated: @escaping @MainActor (VMID) -> Void,
         onStartAndOpen: @escaping @MainActor (VMID) -> Void
     ) {
-        if let window, window.isVisible, let model, model.isCreating {
+        if let window, isCreating {
             NSApp.activate()
             window.makeKeyAndOrderFront(nil)
             return
@@ -109,13 +109,12 @@ final class InitialBoxWindowController: NSObject, NSWindowDelegate {
         window?.close()
     }
 
-    func cancelIfRunning() {
+    @discardableResult
+    func cancelIfRunning() -> Task<Void, Never>? {
         model?.cancelCreation()
     }
 
     func windowWillClose(_ notification: Notification) {
-        if model?.isCreating == true {
-            model?.cancelCreation()
-        }
+        cancelIfRunning()
     }
 }

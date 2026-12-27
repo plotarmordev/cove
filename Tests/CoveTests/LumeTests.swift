@@ -39,6 +39,24 @@ private func makeVolume(names: [String] = ["sandbox-1"]) throws -> (URL, NativeV
     #expect(saved.networkMode == nil) // Older Lume configs omit NAT.
 }
 
+@Test func repulledImageDoesNotInheritWritableShare() throws {
+    try withVolume { store, vm in
+        let folder = try VMSharedFolder(url: store.root, readOnly: false)
+        let identity = try #require(store.list().first?.macShareIdentity)
+        let grant = VMSharedFolderGrant(guestIdentity: identity, folder: folder)
+        #expect(try grant.folder(for: vm.readConfig().macShareIdentity) == folder)
+
+        try FileManager.default.removeItem(at: vm.url)
+        try FileManager.default.createDirectory(at: vm.url, withIntermediateDirectories: false)
+        let replacement = String(decoding: config, as: UTF8.self)
+            .replacingOccurrences(of: "02:12:34:56:78:9a", with: "02:12:34:56:78:9b")
+        try Data(replacement.utf8).write(to: vm.config)
+        let newIdentity = try #require(store.list().first?.macShareIdentity)
+        #expect(grant.folder(for: newIdentity) == nil)
+        #expect(try grant.folder(for: vm.readConfig().macShareIdentity) == nil)
+    }
+}
+
 @Test func detectionAndSnapshotRespectLumesExclusiveConfigFlock() throws {
     try withVolume { store, vm in
         try withExtendedLifetime(VMFileLock(vm.config)) { () throws in

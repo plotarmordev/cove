@@ -14,7 +14,13 @@ struct LumeVMConfig: Decodable, Sendable {
     let networkMode: String?
 
     var resolution: Resolution? { Resolution(display) }
-    var macShareIdentity: Data? { os.lowercased() == "macos" ? machineIdentifier : nil }
+    var macShareIdentity: Data? {
+        // Pulling the same image preserves its machine identifier but assigns a new MAC.
+        guard os.lowercased() == "macos", var identity = machineIdentifier,
+              let mac = macAddress.flatMap(DHCPLeaseLookup.normalizeMAC) else { return nil }
+        identity.append(contentsOf: mac.utf8)
+        return identity
+    }
 }
 
 struct NativeVMStore: Sendable {

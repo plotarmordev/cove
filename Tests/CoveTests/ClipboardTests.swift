@@ -35,6 +35,49 @@ import Testing
     #expect(result == [.ready])
 }
 
+@MainActor @Test(arguments: ["org.nspasteboard.ConcealedType", "org.nspasteboard.TransientType"])
+func clipboardSkipsPrivateItemsEvenOnFirstFocus(_ marker: String) throws {
+    let board = NSPasteboard.withUniqueName()
+    defer { board.releaseGlobally() }
+    let sync = ClipboardMonitor(board: board)
+    let item = NSPasteboardItem()
+    item.setString("private", forType: .string)
+    item.setData(Data(), forType: NSPasteboard.PasteboardType(marker))
+    try #require(board.writeObjects([item]))
+    #expect(sync.takeChange() == nil)
+    #expect(!sync.hasPendingChange)
+    let plain = NSPasteboardItem()
+    plain.setString("first", forType: .string)
+    let marked = NSPasteboardItem()
+    marked.setString("second", forType: .string)
+    marked.setData(Data(), forType: NSPasteboard.PasteboardType(marker))
+    board.clearContents()
+    try #require(board.writeObjects([plain, marked]))
+    #expect(sync.takeChange() == nil)
+    board.clearContents()
+    board.setString("public", forType: .string)
+    #expect(sync.takeChange()?.string == "public")
+}
+
+@MainActor @Test func clipboardRecopyReplacesRemoteImageWithoutEcho() throws {
+    let host = NSPasteboard.withUniqueName()
+    let guest = NSPasteboard.withUniqueName()
+    defer { host.releaseGlobally(); guest.releaseGlobally() }
+    let sender = ClipboardMonitor(board: host)
+    let receiver = ClipboardMonitor(board: guest)
+    for _ in 0..<2 {
+        guest.clearContents()
+        guest.setData(Data([1]), forType: .png)
+        #expect(receiver.takeChange() == nil)
+        host.clearContents()
+        host.setString("again", forType: .string)
+        receiver.apply(try #require(sender.takeChange()))
+        #expect(guest.string(forType: .string) == "again")
+        #expect(receiver.takeChange() == nil)
+        #expect(sender.takeChange() == nil)
+    }
+}
+
 @MainActor
 @Test func clipboardWritesDoNotEchoOrEraseMatchingRichClipboard() throws {
     let board = NSPasteboard.withUniqueName()
