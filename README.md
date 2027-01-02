@@ -12,6 +12,8 @@
   <img src="https://img.shields.io/badge/License-MIT-000000?style=flat-square" alt="License: MIT" />
 </p>
 
+> **Support independent open tools & local-AI R&D:** I build Cove and my other open tools and local-AI research out of pocket, with no lab or VC funding. If Cove is useful to you, you can support future releases and GPU runs here: [ko-fi.com/plotarmordev](https://ko-fi.com/plotarmordev)
+
 ---
 
 ## Screenshots
